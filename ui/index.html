@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mash</title>
+<style>
+  :root {
+    --bg: #f3f1ec; --card: #ffffff; --ink: #16150f; --soft: #7b776c; --line: #dedacf;
+    --a: #e4572e; --b: #1f6f8b; --off: #ebe8e0;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    -webkit-user-select: none; user-select: none; cursor: default;
+    display: flex; flex-direction: column; padding: 26px 28px 22px; gap: 18px;
+  }
+  .songs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; flex: 1; min-height: 0; }
+  .song {
+    background: var(--card); border: 1.5px solid var(--line); border-radius: 14px;
+    padding: 20px; display: flex; flex-direction: column; gap: 16px; position: relative;
+    transition: border-color .15s, background .15s;
+  }
+  .song.over { border-color: var(--c); background: #fffdf8; }
+  .song[data-slot="a"] { --c: var(--a); }
+  .song[data-slot="b"] { --c: var(--b); }
+  .tag { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--c); }
+  .name { font-size: 20px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { color: var(--soft); font-size: 13px; min-height: 18px; font-variant-numeric: tabular-nums; }
+  .drop {
+    flex: 1; border: 1.5px dashed var(--line); border-radius: 10px; display: grid; place-items: center;
+    text-align: center; color: var(--soft); padding: 18px; cursor: pointer; min-height: 120px;
+  }
+  .drop b { display: block; color: var(--ink); font-size: 17px; margin-bottom: 4px; }
+  .busy { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; color: var(--soft); }
+  .bar { height: 4px; border-radius: 2px; background: var(--off); overflow: hidden; }
+  .bar i { display: block; width: 35%; height: 100%; background: var(--c); border-radius: 2px; animation: slide 1.3s ease-in-out infinite; }
+  @keyframes slide { 0% { transform: translateX(-100%);} 100% { transform: translateX(290%);} }
+  .parts { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: center; }
+  .part {
+    border: 0; border-radius: 10px; padding: 18px 10px; font: inherit; font-size: 16px; font-weight: 600;
+    background: var(--off); color: var(--soft); cursor: pointer; transition: background .12s, color .12s, transform .08s;
+  }
+  .part:active { transform: scale(.97); }
+  .part.on { background: var(--c); color: #fff; }
+  .swap { position: absolute; top: 18px; right: 18px; border: 0; background: none; color: var(--soft); font: inherit; font-size: 13px; cursor: pointer; padding: 2px 4px; }
+  .swap:hover { color: var(--ink); }
+  .deck {
+    background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 18px 20px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .deck.wait { opacity: .45; pointer-events: none; }
+  .row { display: flex; align-items: center; gap: 14px; }
+  .label { font-weight: 600; white-space: nowrap; }
+  .time { font-variant-numeric: tabular-nums; color: var(--soft); min-width: 44px; font-size: 13px; }
+  .big { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--a); min-width: 48px; }
+  input[type=range] { flex: 1; appearance: none; -webkit-appearance: none; height: 6px; border-radius: 3px; background: var(--off); outline: none; margin: 0; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: var(--ink); cursor: pointer; border: 3px solid #fff; box-shadow: 0 0 0 1.5px var(--ink); }
+  #join::-webkit-slider-thumb { background: var(--a); box-shadow: 0 0 0 1.5px var(--a); }
+  .nudge { border: 1.5px solid var(--line); background: #fff; border-radius: 8px; width: 34px; height: 30px; font-size: 15px; cursor: pointer; color: var(--ink); }
+  .btn { border: 0; border-radius: 10px; font: inherit; font-weight: 650; padding: 11px 22px; cursor: pointer; }
+  #play { background: var(--ink); color: #fff; min-width: 96px; }
+  #export { background: #fff; color: var(--ink); border: 1.5px solid var(--ink); }
+  .check { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 13px; cursor: pointer; }
+  #note { color: var(--soft); font-size: 13px; min-height: 18px; text-align: center; }
+  #note.err { color: #b3261e; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="songs">
+    <section class="song" data-slot="a"></section>
+    <section class="song" data-slot="b"></section>
+  </div>
+
+  <div class="deck wait" id="deck">
+    <div class="row">
+      <span class="label">Song A joins at</span>
+      <span class="big" id="joinTime">0:00</span>
+      <button class="nudge" id="back" title="One beat earlier">&#9664;</button>
+      <input type="range" id="join" min="0" max="100" step="1" value="0">
+      <button class="nudge" id="fwd" title="One beat later">&#9654;</button>
+    </div>
+    <div class="row">
+      <button class="btn" id="play">Play</button>
+      <span class="time" id="now">0:00</span>
+      <input type="range" id="seek" min="0" max="1" step="0.01" value="0">
+      <span class="time" id="total">0:00</span>
+      <label class="check"><input type="checkbox" id="key" checked> Match key</label>
+      <button class="btn" id="export">Export</button>
+    </div>
+  </div>
+  <div id="note">Drop a song on each side. Tempo is matched for you.</div>
+  <audio id="player" preload="auto"></audio>
+  <input type="file" id="picker" accept="audio/*,.mp3,.wav,.m4a,.flac,.aiff,.ogg" hidden>
+
+<script>
+const PARTS = [["vocals", "Vocals"], ["drums", "Drums"], ["bass", "Bass"], ["other", "Music"]];
+const state = {
+  a: { job: null, name: "", status: "empty", on: new Set(["vocals"]) },
+  b: { job: null, name: "", status: "empty", on: new Set(["drums", "bass", "other"]) },
+  pair: null, info: null, pairing: false,
+};
+const $ = (id) => document.getElementById(id);
+const player = $("player"), deck = $("deck"), note = $("note");
+const fmt = (s) => { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const say = (text, err) => { note.textContent = text; note.classList.toggle("err", !!err); };
+const api = async (path, body) => {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : undefined);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || "Something went wrong.");
+  return j;
+};
+
+function draw(slot) {
+  const s = state[slot], el = document.querySelector(`.song[data-slot="${slot}"]`);
+  const tag = `<div class="tag">Song ${slot.toUpperCase()}</div>`;
+  if (s.status === "empty" || s.status === "error") {
+    el.innerHTML = `${tag}<div class="drop"><div><b>Drop a song here</b>${s.status === "error" ? s.error : "or click to choose a file"}</div></div>`;
+    el.querySelector(".drop").onclick = () => pick(slot);
+  } else if (s.status !== "ready") {
+    el.innerHTML = `${tag}<div class="name"></div><div class="busy"><div>${s.status}…</div><div class="bar"><i></i></div></div>`;
+    el.querySelector(".name").textContent = s.name;
+  } else {
+    el.innerHTML = `${tag}<button class="swap">Change</button><div><div class="name"></div><div class="meta">${Math.round(s.bpm)} BPM · ${s.key}</div></div><div class="parts">` +
+      PARTS.map(([id, label]) => `<button class="part ${s.on.has(id) ? "on" : ""}" data-part="${id}">${label}</button>`).join("") + `</div>`;
+    el.querySelector(".name").textContent = s.name;
+    el.querySelector(".swap").onclick = () => pick(slot);
+    el.querySelectorAll(".part").forEach((b) => b.onclick = () => {
+      const id = b.dataset.part;
+      s.on.has(id) ? s.on.delete(id) : s.on.add(id);
+      b.classList.toggle("on");
+      render();
+    });
+  }
+}
+
+let pickSlot = "a";
+function pick(slot) { pickSlot = slot; $("picker").value = ""; $("picker").click(); }
+$("picker").onchange = (e) => e.target.files[0] && load(pickSlot, e.target.files[0]);
+
+async function load(slot, file) {
+  const s = state[slot];
+  player.pause(); setPlaying(false);
+  state.pair = null; state.info = null; deck.classList.add("wait");
+  Object.assign(s, { status: "Loading", name: file.name.replace(/\.[^.]+$/, ""), job: null });
+  draw(slot);
+  try {
+    const form = new FormData(); form.append("file", file);
+    const r = await fetch("/songs", { method: "POST", body: form });
+    if (!r.ok) throw new Error("Could not load that file.");
+    const { job } = await r.json();
+    s.job = job;
+    while (s.job === job) {
+      const st = await api(`/songs/${job}`);
+      if (s.job !== job) return;
+      if (st.status === "error") throw new Error(st.error);
+      if (st.status === "ready") { Object.assign(s, st); break; }
+      if (s.status !== st.status) { s.status = st.status; draw(slot); }
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    draw(slot); match();
+  } catch (err) {
+    Object.assign(s, { status: "error", error: err.message, job: null });
+    draw(slot);
+  }
+}
+
+async function match() {
+  if (state.a.status !== "ready" || state.b.status !== "ready") return;
+  deck.classList.add("wait"); say("Matching tempo…");
+  const a = state.a.job, b = state.b.job;
+  try {
+    const { pair } = await api("/pair", { a, b, match_key: $("key").checked });
+    let st;
+    for (;;) {
+      if (state.a.job !== a || state.b.job !== b) return;
+      st = await api(`/pair/${encodeURIComponent(pair)}`);
+      if (st.status === "error") throw new Error(st.error);
+      if (st.status === "ready") break;
+      await new Promise((r) => setTimeout(r, 600));
+    }
+    state.pair = pair; state.info = st;
+    $("join").max = Math.max(0, st.beats - 1);
+    $("join").value = st.default_beat;
+    deck.classList.remove("wait");
+    await render();
+    const bits = [];
+    if (Math.abs(st.speed) >= 0.5) bits.push(`Song A ${st.speed > 0 ? "sped up" : "slowed"} ${Math.abs(st.speed)}%`);
+    if (st.shift) bits.push(`moved ${st.shift > 0 ? "up" : "down"} ${Math.abs(st.shift)} semitone${Math.abs(st.shift) > 1 ? "s" : ""}`);
+    say(bits.length ? bits.join(", ") + " to fit Song B." : "The two songs already fit.");
+  } catch (err) { say(err.message, true); }
+}
+
+const body = () => ({ pair: state.pair, a_stems: [...state.a.on], b_stems: [...state.b.on], beat: +$("join").value });
+function showJoin() {
+  const i = state.info; if (!i) return;
+  $("joinTime").textContent = fmt(i.first_beat + $("join").value * i.beat_seconds);
+}
+
+let renderTimer = null, renderSeq = 0;
+function render(delay = 0) {
+  showJoin();
+  clearTimeout(renderTimer);
+  return new Promise((done) => renderTimer = setTimeout(async () => {
+    if (!state.pair) return done();
+    const seq = ++renderSeq;
+    try {
+      const r = await api("/mix", body());
+      if (seq !== renderSeq) return done();
+      const at = player.currentTime || 0, was = !player.paused;
+      player.src = r.url;
+      player.addEventListener("loadedmetadata", () => {
+        player.currentTime = Math.min(at, r.duration - 0.1);
+        $("seek").max = r.duration; $("total").textContent = fmt(r.duration);
+        if (was) player.play();
+      }, { once: true });
+      if (note.classList.contains("err")) say("");
+    } catch (err) { if (seq === renderSeq) { player.pause(); say(err.message, true); } }
+    done();
+  }, delay));
+}
+
+function setPlaying(on) { $("play").textContent = on ? "Pause" : "Play"; }
+$("play").onclick = () => player.paused ? player.play() : player.pause();
+player.onplay = () => setPlaying(true);
+player.onpause = player.onended = () => setPlaying(false);
+let seeking = false;
+player.ontimeupdate = () => { if (!seeking) { $("seek").value = player.currentTime; } $("now").textContent = fmt(player.currentTime); };
+$("seek").oninput = () => { seeking = true; $("now").textContent = fmt($("seek").value); };
+$("seek").onchange = () => { player.currentTime = +$("seek").value; seeking = false; };
+$("join").oninput = () => render(200);
+$("back").onclick = () => { $("join").value = +$("join").value - 1; render(120); };
+$("fwd").onclick = () => { $("join").value = +$("join").value + 1; render(120); };
+$("key").onchange = () => match();
+$("export").onclick = async () => {
+  say("Saving…");
+  try {
+    const r = await api("/export", { ...body(), title: `${state.a.name} x ${state.b.name}` });
+    say(`Saved to ${r.path}`);
+  } catch (err) { say(err.message, true); }
+};
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space" && state.pair) { e.preventDefault(); $("play").click(); }
+});
+
+// drag and drop: onto a card fills that card; two files at once fill A then B
+document.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  document.querySelectorAll(".song").forEach((el) => el.classList.toggle("over", el.contains(e.target)));
+});
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.querySelectorAll(".song").forEach((el) => el.classList.remove("over")); });
+document.addEventListener("drop", (e) => {
+  e.preventDefault();
+  document.querySelectorAll(".song").forEach((el) => el.classList.remove("over"));
+  const files = [...e.dataTransfer.files];
+  if (!files.length) return;
+  if (files.length >= 2) { load("a", files[0]); load("b", files[1]); return; }
+  const card = e.target.closest && e.target.closest(".song");
+  const slot = card ? card.dataset.slot : (state.a.status === "empty" ? "a" : "b");
+  load(slot, files[0]);
+});
+
+draw("a"); draw("b");
+</script>
+</body>
+</html>
